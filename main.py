@@ -32,6 +32,7 @@ FORWARD_COOLDOWN = timedelta(seconds=45)
 last_forward_time = None   # час останнього пересланого повідомлення про Бориспіль
 
 CHANNEL_LINK = '<a href="https://t.me/bor_alert">Бориспіль | Монітор</a>'
+SIGNATURE = "@bor_alert"
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
 
 BORYSPIL_WORDS = [
@@ -125,6 +126,11 @@ def clean_message(text):
     text = re.sub(r"[ \t]+", " ", text)
     lines = [line.strip() for line in text.splitlines()]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def sign(text):
+    """Додає підпис каналу через порожній рядок (чужі @ вже прибрані clean_message)."""
+    return f"{text}\n\n{SIGNATURE}"
 
 
 def fix_place_names(text):
@@ -245,13 +251,21 @@ def get_day_statistics(day):
     count = 0
     total = timedelta(0)
 
+    periods = []
     for item in alert_history:
         try:
-            start = datetime.fromisoformat(item["started_at"])
-            finish = datetime.fromisoformat(item["finished_at"])
+            periods.append((
+                datetime.fromisoformat(item["started_at"]),
+                datetime.fromisoformat(item["finished_at"]),
+            ))
         except Exception:
             continue
 
+    # Тривога, яка ще триває, теж враховується (до поточного моменту)
+    if last_alert_status in STATUS_TEXT and alert_start_time:
+        periods.append((alert_start_time, kyiv_now()))
+
+    for start, finish in periods:
         if finish <= day_start or start >= day_end:
             continue
 
@@ -291,7 +305,7 @@ async def new_message(event):
         if is_ballistic and not ballistic_threat_sent:
             message = clean_message(raw)
             try:
-                await client.send_message(TARGET_CHANNEL, message)
+                await client.send_message(TARGET_CHANNEL, sign(message))
             except Exception as e:
                 print(f"⚠️ Не вдалося надіслати повідомлення про балістику: {e}")
                 return
@@ -307,7 +321,7 @@ async def new_message(event):
         if is_no_fixation and ballistic_threat_sent and not no_fixation_sent:
             message = clean_message(raw)
             try:
-                await client.send_message(TARGET_CHANNEL, message)
+                await client.send_message(TARGET_CHANNEL, sign(message))
             except Exception as e:
                 print(f"⚠️ Не вдалося надіслати повідомлення «без фіксації»: {e}")
                 return
@@ -354,7 +368,7 @@ async def new_message(event):
     recent_messages.append(entry)
 
     try:
-        await client.send_message(TARGET_CHANNEL, message, silent=is_recon)
+        await client.send_message(TARGET_CHANNEL, sign(message), silent=is_recon)
     except Exception as e:
         recent_messages.remove(entry)
         print(f"⚠️ Не вдалося надіслати повідомлення: {e}")
@@ -428,7 +442,7 @@ async def monitor_alerts():
 
                         await client.send_message(
                             TARGET_CHANNEL,
-                            "<b>🟢 Відбій повітряної тривоги!</b>" + duration_text,
+                            "<b>🟢 Відбій повітряної тривоги!</b>" + duration_text + f"\n\n{SIGNATURE}",
                             parse_mode="html",
                         )
 
@@ -444,7 +458,7 @@ async def monitor_alerts():
                         no_fixation_sent = False
 
                     else:
-                        if last_alert_status == "no_alert":
+                        if last_alert_status == "no_alert" or alert_start_time is None:
                             alert_start_time = parse_alert_time(alert.get("started_at")) or kyiv_now()
 
                         await client.send_message(TARGET_CHANNEL, ALERT_TEXT[status], parse_mode="html")
