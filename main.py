@@ -128,9 +128,9 @@ def clean_message(text):
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
-def sign(text):
-    """Додає підпис каналу через порожній рядок (чужі @ вже прибрані clean_message)."""
-    return f"{text}\n\n{SIGNATURE}"
+def sign(text, username=None):
+    """Додає @username джерела через порожній рядок (старі @ вже прибрані clean_message)."""
+    return f"{text}\n\n@{username}" if username else f"{text}\n\n{SIGNATURE}"
 
 
 def fix_place_names(text):
@@ -291,6 +291,9 @@ async def new_message(event):
     raw = event.raw_text or ""
     lowered = raw.lower()
 
+    chat = await event.get_chat()
+    source = getattr(chat, "username", None)  # @username каналу-джерела
+
     # Спеціальні повідомлення обробляємо ДО фільтрів Борисполя.
     # Якщо фраза є, звичайна пересилка цього повідомлення не запускається.
     is_ballistic = contains_phrase(lowered, BALLISTIC_PHRASE)
@@ -305,7 +308,7 @@ async def new_message(event):
         if is_ballistic and not ballistic_threat_sent:
             message = clean_message(raw)
             try:
-                await client.send_message(TARGET_CHANNEL, sign(message))
+                await client.send_message(TARGET_CHANNEL, sign(message, source))
             except Exception as e:
                 print(f"⚠️ Не вдалося надіслати повідомлення про балістику: {e}")
                 return
@@ -321,7 +324,7 @@ async def new_message(event):
         if is_no_fixation and ballistic_threat_sent and not no_fixation_sent:
             message = clean_message(raw)
             try:
-                await client.send_message(TARGET_CHANNEL, sign(message))
+                await client.send_message(TARGET_CHANNEL, sign(message, source))
             except Exception as e:
                 print(f"⚠️ Не вдалося надіслати повідомлення «без фіксації»: {e}")
                 return
@@ -368,7 +371,7 @@ async def new_message(event):
     recent_messages.append(entry)
 
     try:
-        await client.send_message(TARGET_CHANNEL, sign(message), silent=is_recon)
+        await client.send_message(TARGET_CHANNEL, sign(message, source), silent=is_recon)
     except Exception as e:
         recent_messages.remove(entry)
         print(f"⚠️ Не вдалося надіслати повідомлення: {e}")
