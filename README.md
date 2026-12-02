@@ -1,5 +1,7 @@
-# Бот «Бориспіль | Монітор»
+# “Boryspil | Monitor” bot
 
-Python-бот для Telegram-каналу [@bor_alert](https://t.me/bor_alert): збирає повідомлення про повітряні загрози з моніторингових каналів і тривоги з alerts.in.ua та публікує те, що стосується Борисполя.
+**English** · [Українська](README.uk.md)
 
-Запуск: `pip install -r requirements.txt`, заповнити `.env` (API_ID, API_HASH, ALERTS_TOKEN), `python main.py`.
+A Python bot for the Telegram channel [@bor_alert](https://t.me/bor_alert): it collects air threat reports from monitoring channels and air raid alerts from alerts.in.ua, and publishes what concerns the city of Boryspil.
+
+Run: `pip install -r requirements.txt`, fill in `.env` (API_ID, API_HASH, ALERTS_TOKEN), `python main.py`.
