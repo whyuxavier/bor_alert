@@ -10,7 +10,7 @@ REMOTE=$(git rev-parse origin/main)
 [ "$LOCAL" = "$REMOTE" ] && exit 0
 
 # Спочатку перевіряємо синтаксис нової версії, щоб зламаний код не поклав бота
-git show origin/main:bot.py > /tmp/bot_check.py
+git show origin/main:main.py > /tmp/bot_check.py || exit 1
 if ! "$APP_DIR/venv/bin/python" -m py_compile /tmp/bot_check.py; then
   echo "$(date) ❌ Нова версія ($REMOTE) має синтаксичну помилку — оновлення пропущено"
   exit 1

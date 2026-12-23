@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 User=opc
 WorkingDirectory=/home/opc/bot
-ExecStart=/home/opc/bot/venv/bin/python -u bot.py
+ExecStart=/home/opc/bot/venv/bin/python -u main.py
 Restart=always
 RestartSec=5
 

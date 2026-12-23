@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -31,9 +32,14 @@ ALERT_HISTORY_FILE = os.path.join(DATA_DIR, "alert_history.json")
 POLL_SECONDS = 7
 DEDUP_WINDOW = timedelta(seconds=150)
 
-# Глобальний кулдаун для повідомлень із каналів
-FORWARD_COOLDOWN = timedelta(seconds=50)
-last_forward_time = None
+# Кулдаун між повідомленнями про Бориспіль і дорозвідкою, у секундах.
+# Балістики, «без фіксації», тривог і статистики не стосується.
+FORWARD_COOLDOWN = 90
+last_forward_time = None  # time.monotonic() останнього пересилання
+
+# Повідомлення з каналів обробляються по одному: інакше два одночасні
+# встигають пройти кулдаун, поки перше ще надсилається
+forward_lock = asyncio.Lock()
 
 CHANNEL_LINK = '<a href="https://t.me/bor_alert">Бориспіль | Монітор</a>'
 SIGNATURE = "@bor_alert"
@@ -343,36 +349,16 @@ def parse_alert_time(value):
 # ---------- Повідомлення з каналів ----------
 @client.on(events.NewMessage(chats=CHANNELS))
 async def new_message(event):
+    async with forward_lock:
+        await handle_message(event)
+
+
+async def handle_message(event):
     global boryspil_target_sent, last_forward_time
     global ballistic_threat_sent, no_fixation_sent
 
     raw = event.raw_text or ""
     lowered = raw.lower()
-
-    # ==================================================
-    # ГЛОБАЛЬНИЙ КУЛДАУН 50 СЕКУНД
-    # ==================================================
-    # Якщо будь-яке повідомлення з каналу було успішно
-    # відправлено, протягом наступних 50 секунд усі нові
-    # повідомлення з CHANNELS відкидаються повністю.
-    #
-    # Вони не додаються до черги, не аналізуються,
-    # не запам'ятовуються та не відправляються пізніше.
-    # ==================================================
-
-    now = kyiv_now()
-
-    if (
-        last_forward_time is not None
-        and now - last_forward_time < FORWARD_COOLDOWN
-    ):
-        remaining = FORWARD_COOLDOWN - (now - last_forward_time)
-
-        print(
-            f"⏳ Кулдаун: повідомлення відкинуто "
-            f"(залишилось {int(remaining.total_seconds())} сек)"
-        )
-        return
 
     chat = await event.get_chat()
     source = getattr(chat, "username", None)
@@ -410,9 +396,6 @@ async def new_message(event):
 
             ballistic_threat_sent = True
 
-            # Запускаємо кулдаун після успішної відправки
-            last_forward_time = kyiv_now()
-
             print(
                 f"📤 Надіслано повідомлення про загрозу балістики "
                 f"| {kyiv_now():%H:%M:%S}"
@@ -444,9 +427,6 @@ async def new_message(event):
 
             no_fixation_sent = True
 
-            # Запускаємо кулдаун після успішної відправки
-            last_forward_time = kyiv_now()
-
             print(
                 f"📤 Надіслано повідомлення «без фіксації» "
                 f"| {kyiv_now():%H:%M:%S}"
@@ -475,6 +455,17 @@ async def new_message(event):
 
     elif not has_any(lowered, BORYSPIL_WORDS):
         return
+
+    # ---------- Кулдаун ----------
+    if last_forward_time is not None:
+        remaining = FORWARD_COOLDOWN - (time.monotonic() - last_forward_time)
+
+        if remaining > 0:
+            print(
+                f"⏳ Кулдаун: повідомлення відкинуто "
+                f"(залишилось {int(remaining)} сек)"
+            )
+            return
 
     # ---------- Фільтрація повідомлення ----------
     message = clean_message(raw)
@@ -521,8 +512,8 @@ async def new_message(event):
         boryspil_target_sent = True
 
     # Кулдаун запускається після УСПІШНОЇ публікації
-    # будь-якого повідомлення з каналів, включно з дорозвідкою
-    last_forward_time = kyiv_now()
+    # про Бориспіль або дорозвідки
+    last_forward_time = time.monotonic()
 
     print(
         f"📤 Надіслано ({'дорозвідка' if is_recon else 'Бориспіль'}) "
